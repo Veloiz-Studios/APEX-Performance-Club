@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { SectionHeading } from "@/components/shared/SectionHeading";
 import { FAQ } from "@/components/shared/FAQ";
 import { siteConfig } from "@/config/site";
 import { programs } from "@/data/programs";
