@@ -24,6 +24,8 @@ export function CinematicGymExperience() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
+  const [hasScrolled, setHasScrolled] = useState<boolean>(false);
+  const hasScrolledRef = useRef<boolean>(false);
   // View mode for mobile portrait: "fit" (default: entire gym 100% visible) or "fill" (zoomed cover)
   const [viewMode, setViewMode] = useState<"fit" | "fill">("fit");
   const viewModeRef = useRef<"fit" | "fill">("fit");
@@ -311,6 +313,11 @@ export function CinematicGymExperience() {
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             const progress = self.progress;
+            const isPastThreshold = progress > 0.015;
+            if (isPastThreshold !== hasScrolledRef.current) {
+              hasScrolledRef.current = isPastThreshold;
+              setHasScrolled(isPastThreshold);
+            }
             const frameIndex = Math.min(
               totalFrames - 1,
               Math.max(0, Math.floor(progress * (totalFrames - 1)))
@@ -372,6 +379,33 @@ export function CinematicGymExperience() {
           />
         </div>
       )}
+
+      {/* 
+        Scroll Indicator:
+        Luxury mouse scroll icon & message inviting visitors to explore the walkthrough.
+        Fades out smoothly as soon as scrolling initiates.
+      */}
+      <div
+        className={`absolute bottom-8 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2.5 transition-all duration-500 pointer-events-none select-none ${
+          hasScrolled || isLoading
+            ? "opacity-0 translate-y-3"
+            : "opacity-100 translate-y-0"
+        }`}
+        aria-hidden="true"
+      >
+        {/* Animated Mouse Icon */}
+        <div className="w-5 h-8 rounded-full border-[1.5px] border-foreground/50 bg-background/80 backdrop-blur-md flex items-start justify-center pt-1.5 shadow-xl shadow-black/60">
+          <div className="w-1 h-2 rounded-full bg-accent animate-mouse-scroll" />
+        </div>
+
+        {/* Message Pill */}
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-background-elevated/85 backdrop-blur-md border border-border/80 shadow-2xl shadow-black/80">
+          <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+          <span className="text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.22em] text-foreground">
+            Scroll to Explore
+          </span>
+        </div>
+      </div>
 
       {/* 
         Mobile Portrait View Mode Toggle:
