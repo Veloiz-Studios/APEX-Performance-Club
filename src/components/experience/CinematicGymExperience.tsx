@@ -4,6 +4,7 @@ import React, { useRef, useEffect, useState, useCallback } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { experienceFrames, frameMetadata } from "@/data/experienceFrames";
+import { Maximize2, Minimize2 } from "lucide-react";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -13,7 +14,7 @@ export function CinematicGymExperience() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // References to preserve across renders without re-triggering React renders
+  // References to preserve state across renders without causing React re-renders
   const imagesRef = useRef<(HTMLImageElement | null)[]>([]);
   const currentFrameIndexRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
@@ -23,8 +24,21 @@ export function CinematicGymExperience() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
+  // View mode for mobile portrait: "fit" (default: entire gym 100% visible) or "fill" (zoomed cover)
+  const [viewMode, setViewMode] = useState<"fit" | "fill">("fit");
+  const viewModeRef = useRef<"fit" | "fill">("fit");
 
-  // Aspect-ratio aware canvas drawing (object-fit: cover equivalent)
+  // Keep viewMode ref in sync for animation loop
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+    if (imagesRef.current[currentFrameIndexRef.current]) {
+      drawFrame(currentFrameIndexRef.current);
+    }
+  }, [viewMode]);
+
+  // Aspect-ratio aware canvas drawing
+  // On portrait mobile: "fit" mode displays the entire 16:9 gym with zero cropping,
+  // accompanied by ambient cinematic blurred lighting filling the top and bottom.
   const drawFrame = useCallback((frameIndex: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -32,17 +46,15 @@ export function CinematicGymExperience() {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    // Find the requested frame, or fallback to the closest available loaded frame
+    // Retrieve requested frame, or fallback to closest loaded frame
     let img = imagesRef.current[frameIndex];
     if (!img || !img.complete || img.naturalWidth === 0) {
-      // Look backwards for closest loaded frame
       for (let i = frameIndex - 1; i >= 0; i--) {
         if (imagesRef.current[i] && imagesRef.current[i]!.complete && imagesRef.current[i]!.naturalWidth > 0) {
           img = imagesRef.current[i];
           break;
         }
       }
-      // If still none, look forwards
       if (!img) {
         for (let i = frameIndex + 1; i < imagesRef.current.length; i++) {
           if (imagesRef.current[i] && imagesRef.current[i]!.complete && imagesRef.current[i]!.naturalWidth > 0) {
@@ -60,14 +72,70 @@ export function CinematicGymExperience() {
     const imgWidth = img.naturalWidth || frameMetadata.width;
     const imgHeight = img.naturalHeight || frameMetadata.height;
 
-    // Calculate scale to cover canvas preserving aspect ratio
-    const scale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
-    const drawWidth = imgWidth * scale;
-    const drawHeight = imgHeight * scale;
-    const drawX = (canvasWidth - drawWidth) / 2;
-    const drawY = (canvasHeight - drawHeight) / 2;
+    const isPortrait = canvasHeight > canvasWidth * 1.05;
+    const currentMode = viewModeRef.current;
 
-    ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+    if (isPortrait && currentMode === "fit") {
+      // 1. Draw ambient blurred background to fill the tall portrait display with ambient glow
+      const bgScale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
+      const bgW = imgWidth * bgScale;
+      const bgH = imgHeight * bgScale;
+      const bgX = (canvasWidth - bgW) / 2;
+      const bgY = (canvasHeight - bgH) / 2;
+
+      ctx.save();
+      try {
+        ctx.filter = "blur(24px) brightness(0.22)";
+        ctx.drawImage(img, 0, 0, imgWidth, imgHeight, bgX, bgY, bgW, bgH);
+      } catch {
+        // Fallback if filter not supported
+        ctx.fillStyle = "#111315";
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+      }
+      ctx.restore();
+
+      // Dark overlay over the ambient background
+      ctx.fillStyle = "rgba(17, 19, 21, 0.4)";
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+      // 2. Draw the foreground gym frame - 100% visible, ZERO CROP!
+      // Scale to fit the entire width so all gym equipment is completely in view
+      let scale = canvasWidth / imgWidth;
+      let drawWidth = canvasWidth;
+      let drawHeight = imgHeight * scale;
+
+      // If height would exceed the canvas, constrain by height
+      if (drawHeight > canvasHeight * 0.9) {
+        scale = (canvasHeight * 0.9) / imgHeight;
+        drawWidth = imgWidth * scale;
+        drawHeight = imgHeight * scale;
+      }
+
+      const drawX = (canvasWidth - drawWidth) / 2;
+      const drawY = (canvasHeight - drawHeight) / 2;
+
+      // Draw crisp frame with subtle elevation shadow
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+      ctx.shadowBlur = 30;
+      ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+      ctx.restore();
+
+      // Draw subtle architectural border line
+      ctx.strokeStyle = "rgba(51, 54, 56, 0.6)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
+    } else {
+      // On landscape/desktop (or mobile in "fill" mode): edge-to-edge cover
+      const scale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
+      const drawWidth = imgWidth * scale;
+      const drawHeight = imgHeight * scale;
+      const drawX = (canvasWidth - drawWidth) / 2;
+      const drawY = (canvasHeight - drawHeight) / 2;
+
+      ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+    }
+
     currentFrameIndexRef.current = frameIndex;
   }, []);
 
@@ -85,18 +153,23 @@ export function CinematicGymExperience() {
     [drawFrame]
   );
 
-  // Handle canvas sizing with high DPI support
+  // Handle responsive canvas sizing with dynamic mobile viewport support
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const displayWidth = window.innerWidth;
-    const displayHeight = window.innerHeight;
+    const isMobile = window.innerWidth < 768;
+    const dpr = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
 
-    if (canvas.width !== displayWidth * dpr || canvas.height !== displayHeight * dpr) {
-      canvas.width = displayWidth * dpr;
-      canvas.height = displayHeight * dpr;
+    const displayWidth = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const displayHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+    const targetWidth = Math.round(displayWidth * dpr);
+    const targetHeight = Math.round(displayHeight * dpr);
+
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
       canvas.style.width = `${displayWidth}px`;
       canvas.style.height = `${displayHeight}px`;
     }
@@ -116,17 +189,33 @@ export function CinematicGymExperience() {
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // Resize listener
+  // Resize and orientation listener
   useEffect(() => {
     resizeCanvas();
-    window.addEventListener("resize", resizeCanvas, { passive: true });
-    return () => window.removeEventListener("resize", resizeCanvas);
+
+    const handleResize = () => {
+      resizeCanvas();
+      if (scrollTriggerRef.current) {
+        scrollTriggerRef.current.refresh();
+      }
+    };
+
+    window.addEventListener("resize", handleResize, { passive: true });
+    window.addEventListener("orientationchange", handleResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleResize);
+    }
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("orientationchange", handleResize);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", handleResize);
+      }
+    };
   }, [resizeCanvas]);
 
-  // Image preloading strategy:
-  // 1. Immediately load frame 0 and display it
-  // 2. Concurrently load next high-priority batch (e.g. first 20 frames)
-  // 3. Progressively load remainder in chunks
+  // Progressive frame loading strategy
   useEffect(() => {
     let isCancelled = false;
     const total = experienceFrames.length;
@@ -143,7 +232,6 @@ export function CinematicGymExperience() {
             imagesRef.current[index] = img;
             loadedCount++;
             setLoadProgress(Math.floor((loadedCount / total) * 100));
-            // As soon as the first frame loads, render it immediately
             if (index === 0) {
               requestFrameRender(0);
             }
@@ -161,10 +249,10 @@ export function CinematicGymExperience() {
     };
 
     async function loadAllFrames() {
-      // Step 1: Load first frame immediately
+      // Step 1: First frame immediately
       await loadSingleImage(0);
 
-      // Step 2: Load key initial frames (first 30 frames)
+      // Step 2: Head batch (first 30 frames)
       const initialBatch = [];
       for (let i = 1; i < Math.min(30, total); i++) {
         initialBatch.push(loadSingleImage(i));
@@ -175,11 +263,12 @@ export function CinematicGymExperience() {
       isLoadedRef.current = true;
       setIsLoading(false);
 
-      // Step 3: Load remaining frames in batches of 15 to avoid network saturation
-      for (let i = 30; i < total; i += 15) {
+      // Step 3: Progressive chunk loading
+      const chunkSize = window.innerWidth < 768 ? 10 : 20;
+      for (let i = 30; i < total; i += chunkSize) {
         if (isCancelled) break;
         const chunk = [];
-        for (let j = i; j < Math.min(i + 15, total); j++) {
+        for (let j = i; j < Math.min(i + chunkSize, total); j++) {
           chunk.push(loadSingleImage(j));
         }
         await Promise.all(chunk);
@@ -196,7 +285,7 @@ export function CinematicGymExperience() {
     };
   }, [requestFrameRender]);
 
-  // GSAP ScrollTrigger Integration
+  // GSAP ScrollTrigger Integration with Mobile Responsiveness
   useEffect(() => {
     if (prefersReducedMotion) return;
 
@@ -204,22 +293,24 @@ export function CinematicGymExperience() {
     if (!container) return;
 
     const totalFrames = experienceFrames.length;
+    const isMobile = window.innerWidth < 768;
 
-    // Small timeout to allow DOM layout stabilization
+    const scrollDistance = isMobile ? "+=200%" : "+=350%";
+    const scrubTime = isMobile ? 0.2 : 0.5;
+
     const timer = setTimeout(() => {
       const ctx = gsap.context(() => {
         scrollTriggerRef.current = ScrollTrigger.create({
           trigger: container,
           start: "top top",
-          end: "+=350%", // Pinned scroll distance calibrated for 200 frames
+          end: scrollDistance,
           pin: true,
-          scrub: 0.5,
+          scrub: scrubTime,
           anticipatePin: 1,
           fastScrollEnd: true,
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             const progress = self.progress;
-            // Linear frame mapping from 0 to totalFrames - 1
             const frameIndex = Math.min(
               totalFrames - 1,
               Math.max(0, Math.floor(progress * (totalFrames - 1)))
@@ -253,19 +344,23 @@ export function CinematicGymExperience() {
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-screen bg-background overflow-hidden select-none"
+      className="relative w-full h-[100dvh] min-h-[100dvh] bg-background overflow-hidden select-none"
+      style={{ touchAction: "pan-y" }}
     >
-      {/* Full-screen canvas for frame sequence */}
+      {/* 
+        Canvas renders the walkthrough frame sequence.
+        Using pointer-events-none ensures touch scroll gestures on mobile touchscreens 
+        pass directly to the document scroll without getting captured or blocked.
+      */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full object-cover block"
-        style={{ touchAction: "none" }}
+        className="absolute inset-0 w-full h-full block pointer-events-none"
       />
 
-      {/* Minimal, elegant visual loading indicator (discreet top hairline, zero text) */}
+      {/* Discreet loading indicator at the very top edge */}
       {isLoading && (
         <div
-          className="absolute top-0 left-0 right-0 h-[2px] bg-border z-30 overflow-hidden"
+          className="absolute top-0 left-0 right-0 h-[2px] bg-border/50 z-30 overflow-hidden pointer-events-none"
           role="progressbar"
           aria-valuenow={loadProgress}
           aria-valuemin={0}
@@ -277,6 +372,26 @@ export function CinematicGymExperience() {
           />
         </div>
       )}
+
+      {/* 
+        Mobile Portrait View Mode Toggle:
+        Allows users on tall mobile screens to toggle between:
+        - "Fit" (100% of the gym equipment & interior visible)
+        - "Fill" (Zoomed full-bleed)
+      */}
+      <div className="sm:hidden absolute bottom-6 right-6 z-40">
+        <button
+          onClick={() => setViewMode(viewMode === "fit" ? "fill" : "fit")}
+          aria-label={viewMode === "fit" ? "Switch to Full Bleed Fill" : "Switch to Full Gym View"}
+          className="p-2.5 bg-background-elevated/90 backdrop-blur-md border border-border text-foreground hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors shadow-xl"
+        >
+          {viewMode === "fit" ? (
+            <Maximize2 className="w-4 h-4 text-accent" />
+          ) : (
+            <Minimize2 className="w-4 h-4 text-accent" />
+          )}
+        </button>
+      </div>
     </div>
   );
 }
