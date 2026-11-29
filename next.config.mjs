@@ -5,6 +5,7 @@ const nextConfig = {
     unoptimized: true,
   },
   trailingSlash: true,
+  optimizeFonts: false,
 };
 
 export default nextConfig;
