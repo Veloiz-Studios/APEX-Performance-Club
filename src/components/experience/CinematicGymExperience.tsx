@@ -4,6 +4,7 @@ import React, { useRef, useEffect, useState, useCallback } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { experienceFrames, frameMetadata } from "@/data/experienceFrames";
+import { Maximize2, Minimize2 } from "lucide-react";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -23,8 +24,21 @@ export function CinematicGymExperience() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
+  // View mode for mobile portrait: "fit" (default: entire gym 100% visible) or "fill" (zoomed cover)
+  const [viewMode, setViewMode] = useState<"fit" | "fill">("fit");
+  const viewModeRef = useRef<"fit" | "fill">("fit");
 
-  // Aspect-ratio aware canvas drawing (covers entire screen, perfectly centered on any orientation)
+  // Keep viewMode ref in sync for animation loop
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+    if (imagesRef.current[currentFrameIndexRef.current]) {
+      drawFrame(currentFrameIndexRef.current);
+    }
+  }, [viewMode]);
+
+  // Aspect-ratio aware canvas drawing
+  // On portrait mobile: "fit" mode displays the entire 16:9 gym with zero cropping,
+  // accompanied by ambient cinematic blurred lighting filling the top and bottom.
   const drawFrame = useCallback((frameIndex: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -32,7 +46,7 @@ export function CinematicGymExperience() {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    // Retrieve requested frame, or fallback to closest loaded frame to prevent black flash
+    // Retrieve requested frame, or fallback to closest loaded frame
     let img = imagesRef.current[frameIndex];
     if (!img || !img.complete || img.naturalWidth === 0) {
       for (let i = frameIndex - 1; i >= 0; i--) {
@@ -58,14 +72,70 @@ export function CinematicGymExperience() {
     const imgWidth = img.naturalWidth || frameMetadata.width;
     const imgHeight = img.naturalHeight || frameMetadata.height;
 
-    // Calculate scale to cover canvas (handles both tall portrait mobile and wide desktop)
-    const scale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
-    const drawWidth = imgWidth * scale;
-    const drawHeight = imgHeight * scale;
-    const drawX = (canvasWidth - drawWidth) / 2;
-    const drawY = (canvasHeight - drawHeight) / 2;
+    const isPortrait = canvasHeight > canvasWidth * 1.05;
+    const currentMode = viewModeRef.current;
 
-    ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+    if (isPortrait && currentMode === "fit") {
+      // 1. Draw ambient blurred background to fill the tall portrait display with ambient glow
+      const bgScale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
+      const bgW = imgWidth * bgScale;
+      const bgH = imgHeight * bgScale;
+      const bgX = (canvasWidth - bgW) / 2;
+      const bgY = (canvasHeight - bgH) / 2;
+
+      ctx.save();
+      try {
+        ctx.filter = "blur(24px) brightness(0.22)";
+        ctx.drawImage(img, 0, 0, imgWidth, imgHeight, bgX, bgY, bgW, bgH);
+      } catch {
+        // Fallback if filter not supported
+        ctx.fillStyle = "#111315";
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+      }
+      ctx.restore();
+
+      // Dark overlay over the ambient background
+      ctx.fillStyle = "rgba(17, 19, 21, 0.4)";
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+      // 2. Draw the foreground gym frame - 100% visible, ZERO CROP!
+      // Scale to fit the entire width so all gym equipment is completely in view
+      let scale = canvasWidth / imgWidth;
+      let drawWidth = canvasWidth;
+      let drawHeight = imgHeight * scale;
+
+      // If height would exceed the canvas, constrain by height
+      if (drawHeight > canvasHeight * 0.9) {
+        scale = (canvasHeight * 0.9) / imgHeight;
+        drawWidth = imgWidth * scale;
+        drawHeight = imgHeight * scale;
+      }
+
+      const drawX = (canvasWidth - drawWidth) / 2;
+      const drawY = (canvasHeight - drawHeight) / 2;
+
+      // Draw crisp frame with subtle elevation shadow
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+      ctx.shadowBlur = 30;
+      ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+      ctx.restore();
+
+      // Draw subtle architectural border line
+      ctx.strokeStyle = "rgba(51, 54, 56, 0.6)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
+    } else {
+      // On landscape/desktop (or mobile in "fill" mode): edge-to-edge cover
+      const scale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
+      const drawWidth = imgWidth * scale;
+      const drawHeight = imgHeight * scale;
+      const drawX = (canvasWidth - drawWidth) / 2;
+      const drawY = (canvasHeight - drawHeight) / 2;
+
+      ctx.drawImage(img, 0, 0, imgWidth, imgHeight, drawX, drawY, drawWidth, drawHeight);
+    }
+
     currentFrameIndexRef.current = frameIndex;
   }, []);
 
@@ -83,12 +153,11 @@ export function CinematicGymExperience() {
     [drawFrame]
   );
 
-  // Handle responsive canvas sizing with dynamic mobile viewport support (dvh / visualViewport)
+  // Handle responsive canvas sizing with dynamic mobile viewport support
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // On mobile devices, cap DPR to 1.5 to prevent GPU memory saturation while maintaining crispness
     const isMobile = window.innerWidth < 768;
     const dpr = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
 
@@ -146,10 +215,7 @@ export function CinematicGymExperience() {
     };
   }, [resizeCanvas]);
 
-  // Progressive frame loading strategy:
-  // 1. Immediately load and draw frame 0
-  // 2. Load the first 30 frames for immediate responsiveness
-  // 3. Load remainder in progressive chunks
+  // Progressive frame loading strategy
   useEffect(() => {
     let isCancelled = false;
     const total = experienceFrames.length;
@@ -186,7 +252,7 @@ export function CinematicGymExperience() {
       // Step 1: First frame immediately
       await loadSingleImage(0);
 
-      // Step 2: Head batch
+      // Step 2: Head batch (first 30 frames)
       const initialBatch = [];
       for (let i = 1; i < Math.min(30, total); i++) {
         initialBatch.push(loadSingleImage(i));
@@ -229,8 +295,6 @@ export function CinematicGymExperience() {
     const totalFrames = experienceFrames.length;
     const isMobile = window.innerWidth < 768;
 
-    // Mobile: shorter scroll distance (+200% instead of +350%) so user doesn't need to swipe endlessly
-    // and responsive scrub (0.2 on mobile for immediate tactile feel)
     const scrollDistance = isMobile ? "+=200%" : "+=350%";
     const scrubTime = isMobile ? 0.2 : 0.5;
 
@@ -286,11 +350,11 @@ export function CinematicGymExperience() {
       {/* 
         Canvas renders the walkthrough frame sequence.
         Using pointer-events-none ensures touch scroll gestures on mobile touchscreens 
-        pass directly to the document scroll without getting captured or blocked!
+        pass directly to the document scroll without getting captured or blocked.
       */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full object-cover block pointer-events-none"
+        className="absolute inset-0 w-full h-full block pointer-events-none"
       />
 
       {/* Discreet loading indicator at the very top edge */}
@@ -308,6 +372,26 @@ export function CinematicGymExperience() {
           />
         </div>
       )}
+
+      {/* 
+        Mobile Portrait View Mode Toggle:
+        Allows users on tall mobile screens to toggle between:
+        - "Fit" (100% of the gym equipment & interior visible)
+        - "Fill" (Zoomed full-bleed)
+      */}
+      <div className="sm:hidden absolute bottom-6 right-6 z-40">
+        <button
+          onClick={() => setViewMode(viewMode === "fit" ? "fill" : "fit")}
+          aria-label={viewMode === "fit" ? "Switch to Full Bleed Fill" : "Switch to Full Gym View"}
+          className="p-2.5 bg-background-elevated/90 backdrop-blur-md border border-border text-foreground hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors shadow-xl"
+        >
+          {viewMode === "fit" ? (
+            <Maximize2 className="w-4 h-4 text-accent" />
+          ) : (
+            <Minimize2 className="w-4 h-4 text-accent" />
+          )}
+        </button>
+      </div>
     </div>
   );
 }
