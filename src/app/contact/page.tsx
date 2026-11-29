@@ -339,22 +339,94 @@ export default function ContactPage() {
                 </div>
               </div>
 
-              {/* Direct WhatsApp Concierge Simulation */}
-              <div className="bg-background-secondary border border-border p-8 flex items-center justify-between">
-                <div>
-                  <span className="font-mono text-xs text-accent uppercase tracking-widest block">
-                    Immediate Inquiries
-                  </span>
-                  <h4 className="font-display text-xl uppercase tracking-tight text-foreground mt-1">
-                    WhatsApp Concierge
-                  </h4>
-                  <p className="text-xs text-foreground-muted mt-1">
-                    {siteConfig.contact.whatsappPlaceholder}
-                  </p>
+              {/* Direct WhatsApp Concierge */}
+              <div className="bg-background-secondary border border-border p-8 space-y-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <span className="font-mono text-xs text-accent uppercase tracking-widest block">
+                      Direct Concierge
+                    </span>
+                    <h4 className="font-display text-xl uppercase tracking-tight text-foreground mt-1">
+                      Chat on WhatsApp
+                    </h4>
+                    <p className="text-xs text-foreground-muted mt-1">
+                      Immediate response during club operating hours
+                    </p>
+                  </div>
+                  <div className="w-11 h-11 bg-accent text-background flex items-center justify-center font-bold shrink-0">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
                 </div>
-                <div className="w-11 h-11 bg-accent text-background flex items-center justify-center font-bold">
-                  <MessageSquare className="w-5 h-5" />
-                </div>
+
+                <a
+                  href={`https://wa.me/18005550199?text=${encodeURIComponent(
+                    "Hello APEX Performance Club, I would like to inquire about booking a movement audit."
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center space-x-2.5 bg-[#25D366] hover:bg-[#20ba5a] text-black font-semibold text-xs uppercase tracking-wider py-3.5 px-4 transition-all duration-200 shadow-lg hover:shadow-xl"
+                >
+                  <MessageSquare className="w-4 h-4 fill-current" />
+                  <span>Start WhatsApp Chat</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
+                </a>
+
+                <p className="text-[11px] font-mono text-foreground-muted text-center">
+                  Direct Line: {siteConfig.contact.whatsappPlaceholder}
+                </p>
+              </div>
+            </div>
+          </div>
+        </Container>
+      </section>
+
+      {/* Google Maps Location Section */}
+      <section className="py-20 sm:py-28 border-t border-border bg-background">
+        <Container size="wide">
+          <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-6">
+            <SectionHeading
+              tag="Location & Access"
+              title="FIND THE SANCTUARY."
+              subtitle="Conveniently situated in the heart of the Financial District with dedicated private valet and secure subterranean access."
+              className="mb-0"
+            />
+            <a
+              href="https://maps.google.com/?q=Financial+District,+New+York"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-2 bg-background-secondary hover:bg-background-elevated text-foreground border border-border hover:border-accent/50 px-5 py-3 text-xs uppercase font-mono tracking-wider transition-colors shrink-0 self-start md:self-end"
+            >
+              <MapPin className="w-4 h-4 text-accent" />
+              <span>Open in Google Maps</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </a>
+          </div>
+
+          {/* Interactive Map Frame with Dark Atmosphere */}
+          <div className="relative w-full h-[420px] sm:h-[480px] border border-border bg-background-secondary overflow-hidden shadow-2xl">
+            <iframe
+              title="APEX Performance Club Sanctuary Location"
+              src="https://maps.google.com/maps?q=Financial%20District,%20New%20York&t=&z=15&ie=UTF8&iwloc=&output=embed"
+              className="w-full h-full border-0 filter brightness-[0.75] contrast-[1.25] invert-[0.9] hue-rotate-[180deg]"
+              loading="lazy"
+              allowFullScreen
+            />
+
+            {/* Floating Location Badge */}
+            <div className="absolute bottom-6 left-6 right-6 sm:right-auto sm:max-w-sm bg-background/95 backdrop-blur-md border border-border p-5 shadow-2xl space-y-2">
+              <span className="text-[10px] font-mono text-accent uppercase tracking-widest block">
+                Sanctuary Entrance
+              </span>
+              <h4 className="font-display text-lg uppercase text-foreground">
+                APEX Performance Club
+              </h4>
+              <p className="text-xs text-foreground-secondary leading-relaxed">
+                {siteConfig.contact.addressPlaceholder}, {siteConfig.contact.cityState}
+              </p>
+              <div className="pt-2 border-t border-border/50 text-[11px] font-mono text-foreground-muted flex items-center justify-between">
+                <span>Private Valet: Available</span>
+                <span>•</span>
+                <span>Metro Access: 2 min walk</span>
               </div>
             </div>
           </div>
