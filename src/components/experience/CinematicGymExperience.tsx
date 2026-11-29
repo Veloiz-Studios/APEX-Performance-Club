@@ -13,7 +13,7 @@ export function CinematicGymExperience() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // References to preserve across renders without re-triggering React renders
+  // References to preserve state across renders without causing React re-renders
   const imagesRef = useRef<(HTMLImageElement | null)[]>([]);
   const currentFrameIndexRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
@@ -24,7 +24,7 @@ export function CinematicGymExperience() {
   const [loadProgress, setLoadProgress] = useState<number>(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
 
-  // Aspect-ratio aware canvas drawing (object-fit: cover equivalent)
+  // Aspect-ratio aware canvas drawing (covers entire screen, perfectly centered on any orientation)
   const drawFrame = useCallback((frameIndex: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -32,17 +32,15 @@ export function CinematicGymExperience() {
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    // Find the requested frame, or fallback to the closest available loaded frame
+    // Retrieve requested frame, or fallback to closest loaded frame to prevent black flash
     let img = imagesRef.current[frameIndex];
     if (!img || !img.complete || img.naturalWidth === 0) {
-      // Look backwards for closest loaded frame
       for (let i = frameIndex - 1; i >= 0; i--) {
         if (imagesRef.current[i] && imagesRef.current[i]!.complete && imagesRef.current[i]!.naturalWidth > 0) {
           img = imagesRef.current[i];
           break;
         }
       }
-      // If still none, look forwards
       if (!img) {
         for (let i = frameIndex + 1; i < imagesRef.current.length; i++) {
           if (imagesRef.current[i] && imagesRef.current[i]!.complete && imagesRef.current[i]!.naturalWidth > 0) {
@@ -60,7 +58,7 @@ export function CinematicGymExperience() {
     const imgWidth = img.naturalWidth || frameMetadata.width;
     const imgHeight = img.naturalHeight || frameMetadata.height;
 
-    // Calculate scale to cover canvas preserving aspect ratio
+    // Calculate scale to cover canvas (handles both tall portrait mobile and wide desktop)
     const scale = Math.max(canvasWidth / imgWidth, canvasHeight / imgHeight);
     const drawWidth = imgWidth * scale;
     const drawHeight = imgHeight * scale;
@@ -85,18 +83,24 @@ export function CinematicGymExperience() {
     [drawFrame]
   );
 
-  // Handle canvas sizing with high DPI support
+  // Handle responsive canvas sizing with dynamic mobile viewport support (dvh / visualViewport)
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const displayWidth = window.innerWidth;
-    const displayHeight = window.innerHeight;
+    // On mobile devices, cap DPR to 1.5 to prevent GPU memory saturation while maintaining crispness
+    const isMobile = window.innerWidth < 768;
+    const dpr = isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2);
 
-    if (canvas.width !== displayWidth * dpr || canvas.height !== displayHeight * dpr) {
-      canvas.width = displayWidth * dpr;
-      canvas.height = displayHeight * dpr;
+    const displayWidth = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const displayHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+    const targetWidth = Math.round(displayWidth * dpr);
+    const targetHeight = Math.round(displayHeight * dpr);
+
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
       canvas.style.width = `${displayWidth}px`;
       canvas.style.height = `${displayHeight}px`;
     }
@@ -116,17 +120,36 @@ export function CinematicGymExperience() {
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // Resize listener
+  // Resize and orientation listener
   useEffect(() => {
     resizeCanvas();
-    window.addEventListener("resize", resizeCanvas, { passive: true });
-    return () => window.removeEventListener("resize", resizeCanvas);
+
+    const handleResize = () => {
+      resizeCanvas();
+      if (scrollTriggerRef.current) {
+        scrollTriggerRef.current.refresh();
+      }
+    };
+
+    window.addEventListener("resize", handleResize, { passive: true });
+    window.addEventListener("orientationchange", handleResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleResize);
+    }
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("orientationchange", handleResize);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", handleResize);
+      }
+    };
   }, [resizeCanvas]);
 
-  // Image preloading strategy:
-  // 1. Immediately load frame 0 and display it
-  // 2. Concurrently load next high-priority batch (e.g. first 20 frames)
-  // 3. Progressively load remainder in chunks
+  // Progressive frame loading strategy:
+  // 1. Immediately load and draw frame 0
+  // 2. Load the first 30 frames for immediate responsiveness
+  // 3. Load remainder in progressive chunks
   useEffect(() => {
     let isCancelled = false;
     const total = experienceFrames.length;
@@ -143,7 +166,6 @@ export function CinematicGymExperience() {
             imagesRef.current[index] = img;
             loadedCount++;
             setLoadProgress(Math.floor((loadedCount / total) * 100));
-            // As soon as the first frame loads, render it immediately
             if (index === 0) {
               requestFrameRender(0);
             }
@@ -161,10 +183,10 @@ export function CinematicGymExperience() {
     };
 
     async function loadAllFrames() {
-      // Step 1: Load first frame immediately
+      // Step 1: First frame immediately
       await loadSingleImage(0);
 
-      // Step 2: Load key initial frames (first 30 frames)
+      // Step 2: Head batch
       const initialBatch = [];
       for (let i = 1; i < Math.min(30, total); i++) {
         initialBatch.push(loadSingleImage(i));
@@ -175,11 +197,12 @@ export function CinematicGymExperience() {
       isLoadedRef.current = true;
       setIsLoading(false);
 
-      // Step 3: Load remaining frames in batches of 15 to avoid network saturation
-      for (let i = 30; i < total; i += 15) {
+      // Step 3: Progressive chunk loading
+      const chunkSize = window.innerWidth < 768 ? 10 : 20;
+      for (let i = 30; i < total; i += chunkSize) {
         if (isCancelled) break;
         const chunk = [];
-        for (let j = i; j < Math.min(i + 15, total); j++) {
+        for (let j = i; j < Math.min(i + chunkSize, total); j++) {
           chunk.push(loadSingleImage(j));
         }
         await Promise.all(chunk);
@@ -196,7 +219,7 @@ export function CinematicGymExperience() {
     };
   }, [requestFrameRender]);
 
-  // GSAP ScrollTrigger Integration
+  // GSAP ScrollTrigger Integration with Mobile Responsiveness
   useEffect(() => {
     if (prefersReducedMotion) return;
 
@@ -204,22 +227,26 @@ export function CinematicGymExperience() {
     if (!container) return;
 
     const totalFrames = experienceFrames.length;
+    const isMobile = window.innerWidth < 768;
 
-    // Small timeout to allow DOM layout stabilization
+    // Mobile: shorter scroll distance (+200% instead of +350%) so user doesn't need to swipe endlessly
+    // and responsive scrub (0.2 on mobile for immediate tactile feel)
+    const scrollDistance = isMobile ? "+=200%" : "+=350%";
+    const scrubTime = isMobile ? 0.2 : 0.5;
+
     const timer = setTimeout(() => {
       const ctx = gsap.context(() => {
         scrollTriggerRef.current = ScrollTrigger.create({
           trigger: container,
           start: "top top",
-          end: "+=350%", // Pinned scroll distance calibrated for 200 frames
+          end: scrollDistance,
           pin: true,
-          scrub: 0.5,
+          scrub: scrubTime,
           anticipatePin: 1,
           fastScrollEnd: true,
           invalidateOnRefresh: true,
           onUpdate: (self) => {
             const progress = self.progress;
-            // Linear frame mapping from 0 to totalFrames - 1
             const frameIndex = Math.min(
               totalFrames - 1,
               Math.max(0, Math.floor(progress * (totalFrames - 1)))
@@ -253,19 +280,23 @@ export function CinematicGymExperience() {
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-screen bg-background overflow-hidden select-none"
+      className="relative w-full h-[100dvh] min-h-[100dvh] bg-background overflow-hidden select-none"
+      style={{ touchAction: "pan-y" }}
     >
-      {/* Full-screen canvas for frame sequence */}
+      {/* 
+        Canvas renders the walkthrough frame sequence.
+        Using pointer-events-none ensures touch scroll gestures on mobile touchscreens 
+        pass directly to the document scroll without getting captured or blocked!
+      */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full object-cover block"
-        style={{ touchAction: "none" }}
+        className="absolute inset-0 w-full h-full object-cover block pointer-events-none"
       />
 
-      {/* Minimal, elegant visual loading indicator (discreet top hairline, zero text) */}
+      {/* Discreet loading indicator at the very top edge */}
       {isLoading && (
         <div
-          className="absolute top-0 left-0 right-0 h-[2px] bg-border z-30 overflow-hidden"
+          className="absolute top-0 left-0 right-0 h-[2px] bg-border/50 z-30 overflow-hidden pointer-events-none"
           role="progressbar"
           aria-valuenow={loadProgress}
           aria-valuemin={0}
